@@ -1,0 +1,14 @@
+
+name: authorization test
+
+on:
+  release:
+    types: [published]
+
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
