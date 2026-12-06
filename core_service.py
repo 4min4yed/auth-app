@@ -55,7 +55,7 @@ PROMOTIONS_DB: Dict[str, Dict[str, Any]] = {
 
 
 def list_promotions_for_user(user: Dict[str, Any]) -> List[Dict[str, Any]]:
-       
+    """Properly scoped by tenant_id."""
     return [
         promo
         for promo in PROMOTIONS_DB.values()
