@@ -52,7 +52,6 @@ PROMOTIONS_DB: Dict[str, Dict[str, Any]] = {
 
 
 def list_promotions_for_user(user: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Properly scoped by tenant_id."""
     return [
         promo
         for promo in PROMOTIONS_DB.values()
@@ -61,19 +60,10 @@ def list_promotions_for_user(user: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def get_promotion_by_id(user: Dict[str, Any], promo_id: str) -> Optional[Dict[str, Any]]:
-    """
-    DELIBERATE VULNERABILITY (BOLA / IDOR):
-    Validates that the user is authenticated, but FAILS to verify:
-        promo["tenant_id"] == user["tenant_id"]
-    """
     return PROMOTIONS_DB.get(promo_id)
 
 
 def approve_promotion_by_id(user: Dict[str, Any], promo_id: str) -> Optional[Dict[str, Any]]:
-    """
-    DELIBERATE VULNERABILITY (BFLA + BOLA):
-    FAILS to check user["role"] == "admin" AND fails to check tenant_id.
-    """
     promo = PROMOTIONS_DB.get(promo_id)
     if not promo:
         return None
