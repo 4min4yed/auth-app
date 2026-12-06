@@ -1,0 +1,100 @@
+# Required Repo Setup
+
+  # under Settings > Secrets and variables > Actions:
+  # • Secrets
+  # 	• STAGING_API_TOKEN: A valid test bearer token for ZAP to scan authenticated endpoints.
+  # 	• APYGUARD_API_KEY:  API key from the ApyGuard dashboard.
+  # • Variables
+  # 	• STAGING_OPENAPI_URL: Full URL to  staging OpenAPI/Swagger JSON file.
+  # 	• STAGING_HOST: Domain name of staging API 
+  # 	• STAGING_BASE_URL: Base URL of staging API 
+  # 	• APYGUARD_API_URL: Your ApyGuard instance API endpoint ( ApyGuard CI/CD integration settings)
+  # 	• APYGUARD_PROJECT_ID: project identifier inside ApyGuard
+
+name: API Security Pipeline (ZAP + ApyGuard)
+
+on:
+  push:
+    branches: [ main, staging ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  owasp-zap-scan:
+    name: OWASP ZAP API Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Run ZAP API Scan
+        uses: zaproxy/action-api-scan@v0.10.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          target: ${{ vars.STAGING_OPENAPI_URL }}
+          format: openapi
+          # rules_file_name: '.zap/rules.tsv'
+          fail_action: true
+          allow_issue_writing: false
+        env:
+          ZAP_AUTH_HEADER: 'Authorization'
+          ZAP_AUTH_HEADER_VALUE: 'Bearer ${{ secrets.STAGING_API_TOKEN }}'
+          ZAP_AUTH_HEADER_SITE: ${{ vars.STAGING_HOST }}
+
+      - name: Upload ZAP HTML/JSON Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-api-security-report
+          path: |
+            report_html.html
+            report_json.json
+
+  apyguard-scan:
+    name: ApyGuard Business Logic & BOLA Scan
+    runs-on: ubuntu-latest
+    #needs: owasp-zap-scan
+    steps:
+      - name: Trigger ApyGuard Scan
+        id: trigger_scan
+        run: |
+          RESPONSE=$(curl -s -X POST "${{ vars.APYGUARD_API_URL }}/v1/scans" \
+            -H "Authorization: Bearer ${{ secrets.APYGUARD_API_KEY }}" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "project_id": "${{ vars.APYGUARD_PROJECT_ID }}",
+              "target_url": "${{ vars.STAGING_BASE_URL }}",
+              "branch": "${{ github.ref_name }}",
+              "commit_sha": "${{ github.sha }}"
+            }')
+          
+          SCAN_ID=$(echo $RESPONSE | jq -r '.scan_id')
+          echo "scan_id=$SCAN_ID" >> $GITHUB_OUTPUT
+          echo "Started ApyGuard Scan ID: $SCAN_ID"
+
+      - name: Poll ApyGuard Scan Status & Enforce Security Gate
+        run: |
+          SCAN_ID="${{ steps.trigger_scan.outputs.scan_id }}"
+          STATUS="running"
+          
+          while [ "$STATUS" = "running" ] || [ "$STATUS" = "queued" ]; do
+            sleep 15
+            RESULT=$(curl -s -X GET "${{ vars.APYGUARD_API_URL }}/v1/scans/$SCAN_ID" \
+              -H "Authorization: Bearer ${{ secrets.APYGUARD_API_KEY }}")
+            STATUS=$(echo $RESULT | jq -r '.status')
+            CRITICAL_COUNT=$(echo $RESULT | jq -r '.summary.critical // 0')
+            HIGH_COUNT=$(echo $RESULT | jq -r '.summary.high // 0')
+            echo "Current status: $STATUS (Critical: $CRITICAL_COUNT, High: $HIGH_COUNT)"
+          done
+
+          if [ "$CRITICAL_COUNT" -gt 0 ] || [ "$HIGH_COUNT" -gt 0 ]; then
+            echo "Security Gate Failed: Found $CRITICAL_COUNT Critical and $HIGH_COUNT High severity issues."
+            exit 1
+          fi
+          echo "ApyGuard security checks passed."
+
+  

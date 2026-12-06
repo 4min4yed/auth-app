@@ -15,9 +15,9 @@ SECRET_KEY = "super-secret-dev-key-for-lab"
 ALGORITHM = "HS256"
 
 app = FastAPI(
-    title="Retail AI Promotion Planner API",
+    title="Promotion catalogue",
     version="1.0.0",
-    description="Target platform for API & AI security test harness.",
+    description="Target platform for API & AI security testing.",
 )
 
 
